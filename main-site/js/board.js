@@ -8,10 +8,11 @@ import { LET_GO, PICK_UP, REACH, TAKE_OFF, isLocked, pairAtDot } from "./rules.j
 import { BoardPainter, GLOW_MILLISECONDS, HINT_MILLISECONDS } from "./board-painter.js";
 import { DIAGONAL_ROW_HEIGHT } from "./puzzle.js";
 import { prefersReducedMotion } from "./interface.js";
-import { getSettings } from "./settings.js";
+import { getSettings, vibrate } from "./settings.js";
 
 const PRESS_REACH = 0.71; // how near a press must be to a dot, in steps
 const DRAG_REACH = 0.45; // and a drag
+const TOUCH_VIBRATION_MILLISECONDS = 15;
 const FRAME_MILLISECONDS = 32; // moving parts are drawn 30 times a second
 
 const ARROW_DIRECTIONS = {
@@ -230,7 +231,14 @@ export class Board {
   }
 
   onPointerDown(event) {
-    if (this.drag !== null || event.button > 0 || !this.canPlay()) {
+    if (!this.canPlay()) {
+      return;
+    }
+    // Every touch is felt, on a symbol or not. A mouse has nothing to feel.
+    if (event.pointerType !== "mouse") {
+      vibrate(TOUCH_VIBRATION_MILLISECONDS);
+    }
+    if (this.drag !== null || event.button > 0) {
       return;
     }
     const [pointerX, pointerY] = this.pointOnCanvas(event);
