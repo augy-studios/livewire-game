@@ -5,6 +5,7 @@
 // shows its view and tells it what happened on this board.
 
 import { Board } from "./board.js";
+import { describePuzzle } from "./captions.js";
 import { celebrate } from "./confetti.js";
 import { askTwice } from "./confirm-button.js";
 import {
@@ -442,7 +443,7 @@ function startRound(view) {
     onTick: renderRaceClock,
     onOver: () => onRoundPlayed(startedSession),
   });
-  setRaceCaption("Join every pair before the others.");
+  setRaceCaption(describePuzzle(roundPlay.state));
   roundPlay.resume();
   renderRaceTools();
 }

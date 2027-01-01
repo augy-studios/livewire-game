@@ -3,6 +3,7 @@
 
 import { Board } from "./board.js";
 import { currentView, findById, prefersReducedMotion } from "./interface.js";
+import { listDrawingOrder } from "./puzzle.js";
 import { LET_GO, PICK_UP, REACH, applyEntry, createGame } from "./rules.js";
 import { createSeed } from "./seed.js";
 
@@ -18,7 +19,8 @@ let timer = 0;
 // Every move that draws the solution, in order.
 function listSolutionEntries(game) {
   const moves = [];
-  game.puzzle.solution.forEach((wire, pairIndex) => {
+  for (const pairIndex of listDrawingOrder(game.puzzle)) {
+    const wire = game.puzzle.solution[pairIndex];
     moves.push([PICK_UP, pairIndex, wire[0]]);
     for (let index = 1; index < wire.length; index++) {
       // The far side of a portal comes by itself.
@@ -27,7 +29,7 @@ function listSolutionEntries(game) {
       }
     }
     moves.push([LET_GO]);
-  });
+  }
   return moves;
 }
 

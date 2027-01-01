@@ -11,18 +11,28 @@ import { DIFFICULTIES, isDifficulty, isLevel } from "./rules.js";
 export const SEED_ALPHABET = "BCDFGHJKLMNPQRSTVWXYZ23456789";
 export const SEED_CODE_LENGTH = 8;
 
+// Hard levels can have directional symbols and counter locks. They came later,
+// so a seed that can have them starts its code with an A, which no older seed
+// has. Older seeds keep the puzzles they always had.
+const NEW_NODES_MARK = "A";
+
 function buildSeed(difficulty, level, code) {
   const letter = DIFFICULTIES[difficulty].letter;
   return {
     difficulty,
     level,
     code,
+    canHaveNewNodes: code.startsWith(NEW_NODES_MARK),
     text: `${letter}${level}-${code.slice(0, 4)}-${code.slice(4)}`,
   };
 }
 
-function isSeedCode(text) {
-  return text.length === SEED_CODE_LENGTH && [...text].every((character) => SEED_ALPHABET.includes(character));
+function isSeedCode(text, difficulty) {
+  let randomPart = text;
+  if (difficulty === "hard" && text.startsWith(NEW_NODES_MARK)) {
+    randomPart = text.slice(1);
+  }
+  return text.length === SEED_CODE_LENGTH && [...randomPart].every((character) => SEED_ALPHABET.includes(character));
 }
 
 function difficultyForLetter(letter) {
@@ -39,10 +49,14 @@ function browserRandomByte() {
 
 // A new random seed. `nextByte` gives a random number from 0 to 255; the
 // server passes its own. Bytes at or above the limit are thrown away, as they
-// would make some characters likelier than others.
-export function createSeed(difficulty, level, nextByte = browserRandomByte) {
+// would make some characters likelier than others. `canHaveNewNodes` is false
+// only for a browser still on a version that does not know them.
+export function createSeed(difficulty, level, nextByte = browserRandomByte, canHaveNewNodes = true) {
   const limit = 256 - (256 % SEED_ALPHABET.length);
   let code = "";
+  if (difficulty === "hard" && canHaveNewNodes) {
+    code = NEW_NODES_MARK;
+  }
   while (code.length < SEED_CODE_LENGTH) {
     const byte = nextByte();
     if (byte < limit) {
@@ -68,7 +82,7 @@ export function parseSeed(input) {
   const difficulty = difficultyForLetter(match[1]);
   const level = Number(match[2]);
   const code = match[3];
-  if (!isDifficulty(difficulty) || !isLevel(level) || !isSeedCode(code)) {
+  if (!isDifficulty(difficulty) || !isLevel(level) || !isSeedCode(code, difficulty)) {
     return null;
   }
   return buildSeed(difficulty, level, code);

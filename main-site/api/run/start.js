@@ -1,4 +1,4 @@
-// POST /api/run/start  { clientKey, difficulty, level, timeLimitSeconds }
+// POST /api/run/start  { clientKey, difficulty, level, timeLimitSeconds, knowsNewNodes }
 //   -> { runId, seed, expiresInMilliseconds }
 // Deals a ranked level: the server picks the seed and starts the clock. Only
 // the next level of this browser's chain can be dealt.
@@ -46,7 +46,9 @@ export default endpoint("POST", async ({ request, body }) => {
     throw levelRefusal("levelAhead", highest + 1);
   }
 
-  const seed = createSeed(difficulty, level, () => randomInt(256));
+  // A page from before directional symbols and counter locks cannot play them.
+  const canHaveNewNodes = body.knowsNewNodes === true;
+  const seed = createSeed(difficulty, level, () => randomInt(256), canHaveNewNodes);
   const rows = await callDatabase("uwuneon_runs", {
     method: "POST",
     prefer: "return=representation",

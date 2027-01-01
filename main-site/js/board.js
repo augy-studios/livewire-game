@@ -4,14 +4,18 @@
 //
 // With no `playEntry` the board only shows, as in a replay.
 
-import { LET_GO, PICK_UP, REACH, TAKE_OFF, isLocked, pairAtDot } from "./rules.js";
+import { LET_GO, PICK_UP, REACH, TAKE_OFF, UNDO, isLocked, pairAtDot } from "./rules.js";
 import { BoardPainter, GLOW_MILLISECONDS, HINT_MILLISECONDS } from "./board-painter.js";
-import { DIAGONAL_ROW_HEIGHT } from "./puzzle.js";
+import { DIAGONAL_ROW_HEIGHT, canConnect } from "./puzzle.js";
 import { prefersReducedMotion } from "./interface.js";
 import { getSettings, vibrate } from "./settings.js";
 
 const PRESS_REACH = 0.71; // how near a press must be to a dot, in steps
 const DRAG_REACH = 0.45; // and a drag
+// How long a wire takes to clear: a start, and more for each dot, up to a most.
+const CLEARING_START_MILLISECONDS = 180;
+const CLEARING_MILLISECONDS_PER_DOT = 28;
+const LONGEST_CLEARING_MILLISECONDS = 520;
 const TOUCH_VIBRATION_MILLISECONDS = 15;
 const FRAME_MILLISECONDS = 32; // moving parts are drawn 30 times a second
 
@@ -38,6 +42,8 @@ export class Board {
     this.isKeyboardUsed = false;
     this.hint = null;
     this.glowStartedAt = null;
+    this.leavingWires = []; // wires being cleared, still to be drawn
+    this.wiresSeen = []; // every wire as it was after the last change
     this.needsDrawing = true;
     this.lastDrawnAt = 0;
     this.frameRequest = 0;
@@ -55,6 +61,7 @@ export class Board {
     this.glowStartedAt = null;
     this.isKeyboardUsed = false;
     this.cursorDot = state.puzzle.pairs[0][0];
+    this.forgetRemovals();
     if (playEntry === null) {
       this.canvas.classList.add("is-watched");
     } else {
@@ -66,9 +73,61 @@ export class Board {
 
   // Swaps in a later or earlier moment of the same puzzle, for replays.
   showMoment(state) {
-    this.state = state;
+    if (state !== this.state) {
+      this.state = state;
+      this.forgetRemovals();
+    }
     this.needsDrawing = true;
     this.start();
+  }
+
+  /* ---- wires being cleared ---- */
+
+  forgetRemovals() {
+    this.leavingWires = [];
+    this.rememberWires();
+  }
+
+  rememberWires() {
+    this.wiresSeen = this.state.wires.map((wire) => wire.slice());
+  }
+
+  // Call this after every log entry. The game takes a wire off at once. This
+  // starts drawing each one that has gone as it clears, back to the symbol
+  // that was tapped, or else to where it was drawn from.
+  followEntry([, kind, , tappedDot]) {
+    if (kind === UNDO) {
+      this.leavingWires = this.leavingWires.filter(({ pairIndex }) => this.state.wires[pairIndex].length < 2);
+    }
+    this.state.wires.forEach((wire, pairIndex) => {
+      const wireBefore = this.wiresSeen[pairIndex];
+      const isDrawnBack = kind === REACH && pairIndex === this.state.heldPair;
+      if (wireBefore.length < 2 || wire.length >= 2 || isDrawnBack || this.painter.isMotionReduced) {
+        return;
+      }
+      const lastDot = wireBefore[wireBefore.length - 1];
+      const wasJoined = this.state.puzzle.pairs[pairIndex].includes(wireBefore[0]) && this.state.puzzle.pairs[pairIndex].includes(lastDot);
+      const dots = wireBefore.slice();
+      if ((kind === TAKE_OFF || kind === PICK_UP) && lastDot === tappedDot) {
+        dots.reverse();
+      }
+      const duration = Math.min(
+        LONGEST_CLEARING_MILLISECONDS,
+        CLEARING_START_MILLISECONDS + CLEARING_MILLISECONDS_PER_DOT * dots.length
+      );
+      this.leavingWires.push({ pairIndex, dots, wasJoined, startedAt: performance.now(), duration });
+    });
+    this.rememberWires();
+    this.needsDrawing = true;
+  }
+
+  // How far along each one is, slow at both ends. Drops those that are done.
+  currentLeavingWires(time) {
+    this.leavingWires = this.leavingWires.filter(({ startedAt, duration }) => time < startedAt + duration);
+    return this.leavingWires.map((leavingWire) => {
+      const timeShare = Math.max(0, (time - leavingWire.startedAt) / leavingWire.duration);
+      return { ...leavingWire, progress: 0.5 - 0.5 * Math.cos(timeShare * Math.PI) };
+    });
   }
 
   refit() {
@@ -127,7 +186,8 @@ export class Board {
     }
     const hasMovingParts = this.state.puzzle.portals.length > 0 || this.hint !== null || this.glowStartedAt !== null;
     const isFrameDue = time - this.lastDrawnAt > FRAME_MILLISECONDS && !this.painter.isMotionReduced;
-    if (this.needsDrawing || (hasMovingParts && isFrameDue)) {
+    // A clearing wire is quick, so it is drawn on every frame.
+    if (this.needsDrawing || this.leavingWires.length > 0 || (hasMovingParts && isFrameDue)) {
       this.drawNow(time);
     }
   }
@@ -152,6 +212,7 @@ export class Board {
       cursorDot,
       isCursorHeld: this.state !== null && this.state.heldPair !== null,
       glow: this.glowStrength(time),
+      leavingWires: this.currentLeavingWires(time),
       time,
     });
   }
@@ -326,7 +387,8 @@ export class Board {
     let shortestDistance = Infinity;
     for (const between of neighbours[wireEnd]) {
       const isOtherSymbol = this.state.pairOfSymbol.has(between) && this.state.pairOfSymbol.get(between) !== pairIndex;
-      const leadsOn = neighbours[between].includes(dot);
+      const { puzzle } = this.state;
+      const leadsOn = canConnect(puzzle, wireEnd, between) && canConnect(puzzle, between, dot);
       if (!leadsOn || isOtherSymbol || this.state.portalExits.has(between)) {
         continue;
       }

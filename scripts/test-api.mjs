@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import * as rules from "../main-site/js/rules.js";
+import { listDrawingOrder } from "../main-site/js/puzzle.js";
 import { parseSeed } from "../main-site/js/seed.js";
 import { startLocalServer } from "./local-server.mjs";
 
@@ -33,7 +34,8 @@ function solveByHand(seedText, timeLimitSeconds = 0, millisecondsPerDot = 120) {
     time += millisecondsPerDot;
   }
 
-  state.puzzle.solution.forEach((wire, pairIndex) => {
+  for (const pairIndex of listDrawingOrder(state.puzzle)) {
+    const wire = state.puzzle.solution[pairIndex];
     play(rules.PICK_UP, pairIndex, wire[0]);
     wire.slice(1).forEach((dot, index) => {
       if (state.portalExits.get(dot) !== wire[index]) {
@@ -43,7 +45,7 @@ function solveByHand(seedText, timeLimitSeconds = 0, millisecondsPerDot = 120) {
     if (state.phase === "playing") {
       play(rules.LET_GO);
     }
-  });
+  }
   return { log, durationMilliseconds: state.endedAt, score: rules.scoreGame(state).score };
 }
 
@@ -94,8 +96,8 @@ function newClientKey() {
   return randomUUID().replaceAll("-", "");
 }
 
-function startRun(clientKey, level, { difficulty = "easy", timeLimitSeconds = 0 } = {}) {
-  return call("/api/run/start", { body: { clientKey, difficulty, level, timeLimitSeconds } });
+function startRun(clientKey, level, { difficulty = "easy", timeLimitSeconds = 0, knowsNewNodes } = {}) {
+  return call("/api/run/start", { body: { clientKey, difficulty, level, timeLimitSeconds, knowsNewNodes } });
 }
 
 // Makes a run look as if it was dealt this long ago.
@@ -161,6 +163,9 @@ async function testRunStart() {
   const run = await expectOk(startRun(clientKey, 1, { difficulty: "hard", timeLimitSeconds: 60 }));
   assert.equal(parseSeed(run.seed).difficulty, "hard");
   assert.equal(parseSeed(run.seed).level, 1);
+  assert.equal(parseSeed(run.seed).canHaveNewNodes, false, "an older page gets puzzles it can draw");
+  const newerRun = await expectOk(startRun(clientKey, 1, { difficulty: "hard", knowsNewNodes: true }));
+  assert.equal(parseSeed(newerRun.seed).canHaveNewNodes, true);
   assert.equal(run.expiresInMilliseconds, rules.RUN_LIFETIME_MILLISECONDS);
   const ahead = await expectError(startRun(clientKey, 2), 409, "levelAhead");
   assert.equal(ahead.nextLevel, 1);

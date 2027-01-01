@@ -19,6 +19,7 @@ import {
   raceTotal,
   scoreGame,
 } from "../main-site/js/rules.js";
+import { listDrawingOrder } from "../main-site/js/puzzle.js";
 import { parseSeed } from "../main-site/js/seed.js";
 
 /* ---- a clock that only moves when told ---- */
@@ -339,11 +340,7 @@ function solveLog(session, step = 100) {
       log.push(entry);
     }
   };
-  const order = puzzle.pairs.map((pair, pairIndex) => pairIndex);
-  if (puzzle.mix !== null) {
-    order.sort((first, second) => Number(first === puzzle.mix.purple) - Number(second === puzzle.mix.purple));
-  }
-  for (const pairIndex of order) {
+  for (const pairIndex of listDrawingOrder(puzzle)) {
     const [start, ...rest] = puzzle.solution[pairIndex];
     play(PICK_UP, pairIndex, start);
     for (const dot of rest) {

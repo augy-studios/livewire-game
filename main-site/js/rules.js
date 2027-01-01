@@ -9,7 +9,7 @@
 // applyEntry(). Changing anything here that affects a puzzle or a score means
 // games finished on the old version can no longer be checked.
 
-import { PuzzleMaker, choosePlan } from "./puzzle.js";
+import { PuzzleMaker, canConnect, choosePlan } from "./puzzle.js";
 import { createRandomFromText, shuffleList } from "./random.js";
 
 /* ---- difficulties, levels and time limits ---- */
@@ -92,7 +92,7 @@ export function puzzleForSeed(seed) {
 
   const boardSize = boardSizeForLevel(seed.difficulty, seed.level);
   const puzzleRandom = createRandomFromText(`puzzle|${seed.text}`);
-  const puzzle = new PuzzleMaker(choosePlan(boardSize, puzzleRandom), puzzleRandom).finish();
+  const puzzle = new PuzzleMaker(choosePlan(boardSize, puzzleRandom, seed.canHaveNewNodes), puzzleRandom).finish();
   const symbols = chooseSymbols(puzzle, createRandomFromText(`symbols|${seed.text}`));
 
   if (madePuzzles.size >= MOST_KEPT_PUZZLES) {
@@ -245,13 +245,28 @@ export function joinedCount(state) {
   return count;
 }
 
-// Whether this is a mix's purple wire, still waiting for red and blue.
+// How many more pairs have to be joined before a counter lock opens. 0 for a
+// pair that is open, or has no such lock.
+export function countUntilUnlocked(state, pairIndex) {
+  const lock = state.puzzle.counterLocks.find((counterLock) => counterLock.pairIndex === pairIndex);
+  if (lock === undefined) {
+    return 0;
+  }
+  let joinedOthers = joinedCount(state);
+  if (isJoined(state, pairIndex)) {
+    joinedOthers--;
+  }
+  return Math.max(0, lock.neededCount - joinedOthers);
+}
+
+// Whether a pair cannot be joined yet: a mix's purple, still waiting for red
+// and blue, or a counter lock that has not counted down.
 export function isLocked(state, pairIndex) {
   const { mix } = state.puzzle;
-  if (mix === null || pairIndex !== mix.purple) {
-    return false;
+  if (mix !== null && pairIndex === mix.purple) {
+    return !(isJoined(state, mix.red) && isJoined(state, mix.blue));
   }
-  return !(isJoined(state, mix.red) && isJoined(state, mix.blue));
+  return countUntilUnlocked(state, pairIndex) > 0;
 }
 
 // The pair a dot belongs to: its symbol's, or the wire that runs over it.
@@ -273,11 +288,18 @@ function haveWiresChanged(firstWires, secondWires) {
   return JSON.stringify(firstWires) !== JSON.stringify(secondWires);
 }
 
-// Purple comes off whenever red or blue is not joined.
-function removeLockedPurple(state) {
-  const { mix } = state.puzzle;
-  if (mix !== null && isLocked(state, mix.purple)) {
-    state.wires[mix.purple] = [];
+// A wire comes off whenever its pair is locked again. One coming off can lock
+// another, so this looks again until nothing changes.
+function removeLockedWires(state) {
+  let hasChanged = true;
+  while (hasChanged) {
+    hasChanged = false;
+    state.wires.forEach((wire, pairIndex) => {
+      if (wire.length > 0 && isLocked(state, pairIndex)) {
+        state.wires[pairIndex] = [];
+        hasChanged = true;
+      }
+    });
   }
 }
 
@@ -335,12 +357,11 @@ function moveWireTo(state, pairIndex, dot) {
   if (earlierIndex >= 0) {
     const lengthBefore = wire.length;
     shortenWire(state, pairIndex, earlierIndex);
-    removeLockedPurple(state);
+    removeLockedWires(state);
     return wire.length !== lengthBefore;
   }
 
-  const isNextDot = puzzle.neighbours[wireEnd].includes(dot);
-  if (isJoined(state, pairIndex) || !isNextDot) {
+  if (isJoined(state, pairIndex) || !canConnect(puzzle, wireEnd, dot)) {
     return false;
   }
   const isSymbol = state.pairOfSymbol.has(dot);
@@ -356,6 +377,7 @@ function moveWireTo(state, pairIndex, dot) {
     }
   }
 
+  const wiresBefore = copyWires(wires);
   cutOtherWires(state, dot, pairIndex);
   wire.push(dot);
   const exit = state.portalExits.get(dot);
@@ -363,7 +385,12 @@ function moveWireTo(state, pairIndex, dot) {
     cutOtherWires(state, exit, pairIndex);
     wire.push(exit);
   }
-  removeLockedPurple(state);
+  removeLockedWires(state);
+  // Nor can a wire cut one that its own counter lock needs.
+  if (state.wires[pairIndex].length === 0) {
+    state.wires = wiresBefore;
+    return false;
+  }
   return true;
 }
 
@@ -494,7 +521,7 @@ function pickUpWire(state, pairIndex, dot) {
   } else {
     shortenWire(state, pairIndex, state.wires[pairIndex].indexOf(dot));
   }
-  removeLockedPurple(state);
+  removeLockedWires(state);
   state.heldPair = pairIndex;
   state.strokeCount++;
   return [{ type: "pickedUp", pairIndex }];
@@ -570,7 +597,7 @@ function takeOffWire(state, pairIndex, dot) {
   for (const clearedPair of pairsToClear) {
     state.wires[clearedPair] = [];
   }
-  removeLockedPurple(state);
+  removeLockedWires(state);
   return [{ type: "tookOff", pairIndex }];
 }
 
@@ -617,11 +644,11 @@ function giveHint(state) {
         state.wires[pairIndex] = [];
       }
     }
-    removeLockedPurple(state);
+    removeLockedWires(state);
     return [{ type: "hint", kind: "cutBack", pairsCut: wrongPairs }];
   }
 
-  const nextPair = state.wires.findIndex((wire, pairIndex) => !isJoined(state, pairIndex));
+  const nextPair = state.wires.findIndex((wire, pairIndex) => !isJoined(state, pairIndex) && !isLocked(state, pairIndex));
   const startIndex = Math.max(0, state.wires[nextPair].length - 1);
   const { solutionWire } = compareWithSolution(state, nextPair);
   return [{ type: "hint", kind: "showNext", pairIndex: nextPair, dots: solutionWire.slice(startIndex, startIndex + 4) }];

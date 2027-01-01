@@ -2,7 +2,7 @@
 // server's check, and replay links. Run with: node scripts/test-rules.mjs
 
 import assert from "node:assert/strict";
-import { findSolutions } from "../main-site/js/puzzle.js";
+import { canConnect, findSolutions, listDrawingOrder } from "../main-site/js/puzzle.js";
 import * as rules from "../main-site/js/rules.js";
 import * as replayFormat from "../main-site/js/replay-format.js";
 import { createSeed, parseSeed } from "../main-site/js/seed.js";
@@ -20,7 +20,8 @@ function solveByHand(setup, millisecondsPerDot = 120) {
     time += millisecondsPerDot;
   }
 
-  state.puzzle.solution.forEach((wire, pairIndex) => {
+  for (const pairIndex of listDrawingOrder(state.puzzle)) {
+    const wire = state.puzzle.solution[pairIndex];
     play(rules.PICK_UP, pairIndex, wire[0]);
     wire.slice(1).forEach((dot, index) => {
       // A portal's far side is reached by itself.
@@ -31,7 +32,7 @@ function solveByHand(setup, millisecondsPerDot = 120) {
     if (state.phase === "playing") {
       play(rules.LET_GO);
     }
-  });
+  }
   return { state, log };
 }
 
@@ -52,7 +53,12 @@ for (const difficulty of difficulties) {
     const dotsOnGrid = puzzle.neighbours.filter((nextTo) => nextTo.length > 0).length;
     assert.equal(new Set(puzzle.solution.flat()).size, dotsOnGrid, "the answer fills the grid");
     assert.equal(new Set(state.symbols).size, puzzle.pairs.length, "every pair has its own symbol");
-    twistsSeen.add(`portals ${puzzle.portals.length}, mix ${puzzle.mix !== null}, diagonal ${puzzle.isDiagonal}`);
+    const twists = [`portals ${puzzle.portals.length}`, `mix ${puzzle.mix !== null}`, `diagonal ${puzzle.isDiagonal}`];
+    twists.push(`directional ${puzzle.openings.size > 0}`, `counter ${puzzle.counterLocks.length}`);
+    twistsSeen.add(twists.join(", "));
+    if (difficulty !== "hard") {
+      assert.equal(puzzle.openings.size + puzzle.counterLocks.length, 0, "the new nodes are only in Hard");
+    }
 
     // The server agrees with the page, and a link gives the same log back.
     const check = rules.checkFinishedLevel(setup, log, state.endedAt, state.endedAt);
@@ -62,6 +68,106 @@ for (const difficulty of difficulties) {
     levelCount++;
   }
 }
+
+// Finds a Hard game with something in its puzzle.
+function findHardGame(isWanted) {
+  for (let attempt = 0; attempt < 400; attempt++) {
+    const setup = { seed: createSeed("hard", 1 + (attempt % 40)), timeLimitSeconds: 0 };
+    if (isWanted(rules.createGame(setup).puzzle)) {
+      return setup;
+    }
+  }
+  throw new Error("no such Hard level in 400 tries");
+}
+
+// A directional symbol takes a wire through its openings and nowhere else,
+// whether the wire leaves it or arrives.
+{
+  const setup = findHardGame((puzzle) => puzzle.openings.size > 0);
+  const { puzzle, pairOfSymbol } = rules.createGame(setup);
+  let refusedCount = 0;
+  for (const [symbol, openings] of puzzle.openings) {
+    for (const neighbour of puzzle.neighbours[symbol]) {
+      assert.equal(canConnect(puzzle, neighbour, symbol), canConnect(puzzle, symbol, neighbour));
+      if (pairOfSymbol.has(neighbour)) {
+        continue;
+      }
+      const game = rules.createGame(setup);
+      rules.applyEntry(game, [1, rules.PICK_UP, pairOfSymbol.get(symbol), symbol]);
+      const events = rules.applyEntry(game, [2, rules.REACH, neighbour]);
+      if (!openings.includes(neighbour)) {
+        assert.equal(events, null, "a wall lets nothing out");
+        refusedCount++;
+      } else if (canConnect(puzzle, symbol, neighbour)) {
+        assert.notEqual(events, null, "an opening lets a wire out");
+      }
+    }
+  }
+  assert.ok(refusedCount > 0);
+}
+
+// A counter lock counts down, opens, and closes again when a wire it counted
+// comes off. Undo gives it back.
+{
+  const setup = findHardGame((puzzle) => puzzle.counterLocks.length > 0 && puzzle.mix === null);
+  const { state, log } = solveByHand(setup);
+  const { pairIndex, neededCount } = state.puzzle.counterLocks[0];
+  const game = rules.createGame(setup);
+  const [firstSymbol] = state.puzzle.pairs[pairIndex];
+  assert.equal(rules.countUntilUnlocked(game, pairIndex), neededCount);
+  assert.equal(rules.applyEntry(game, [1, rules.PICK_UP, pairIndex, firstSymbol]), null, "locked at first");
+
+  // The locked pair is drawn last, so all but the last dot joins the others.
+  for (const entry of log.slice(0, -1)) {
+    assert.notEqual(rules.applyEntry(game, entry), null);
+  }
+  let time = state.endedAt + 1;
+  rules.applyEntry(game, [time, rules.LET_GO]);
+  assert.equal(rules.isLocked(game, pairIndex), false);
+  assert.ok(game.wires[pairIndex].length > 1);
+
+  // Takes others off until the count is one short.
+  const wireBefore = game.wires[pairIndex].slice();
+  const otherPairs = state.puzzle.pairs.map((pair, index) => index).filter((index) => index !== pairIndex);
+  for (const otherPair of otherPairs.slice(0, otherPairs.length - neededCount + 1)) {
+    assert.ok(game.wires[pairIndex].length > 1, "open while enough are joined");
+    time++;
+    rules.applyEntry(game, [time, rules.TAKE_OFF, otherPair, state.puzzle.pairs[otherPair][0]]);
+  }
+  assert.equal(rules.countUntilUnlocked(game, pairIndex), 1);
+  assert.equal(game.wires[pairIndex].length, 0, "its wire came off when it locked");
+  rules.applyEntry(game, [time + 1, rules.UNDO]);
+  assert.deepEqual(game.wires[pairIndex], wireBefore);
+}
+
+// Hints alone never point at a locked pair, and always lead to the answer.
+for (let attempt = 0; attempt < 30; attempt++) {
+  const game = rules.createGame(findHardGame((puzzle) => puzzle.counterLocks.length > 0));
+  let time = 1;
+  while (game.phase === "playing") {
+    const [hint] = rules.applyEntry(game, [time, rules.HINT]);
+    assert.equal(rules.isLocked(game, hint.pairIndex), false, "a hint shows a pair that can be joined");
+    const wire = game.puzzle.solution[hint.pairIndex];
+    rules.applyEntry(game, [time, rules.PICK_UP, hint.pairIndex, wire[0]]);
+    for (const dot of wire.slice(1)) {
+      rules.applyEntry(game, [time, rules.REACH, dot]);
+    }
+    rules.applyEntry(game, [time, rules.LET_GO]);
+    time++;
+    assert.ok(time < 100);
+  }
+  assert.equal(game.outcome, "solved");
+}
+
+// Hard seeds from before the new nodes never have them. A new one says so.
+for (let attempt = 0; attempt < 40; attempt++) {
+  const olderSeed = createSeed("hard", 1 + attempt, undefined, false);
+  assert.equal(olderSeed.canHaveNewNodes, false);
+  const { puzzle } = rules.createGame({ seed: olderSeed, timeLimitSeconds: 0 });
+  assert.equal(puzzle.openings.size + puzzle.counterLocks.length, 0);
+  assert.equal(createSeed("hard", 1 + attempt).canHaveNewNodes, true);
+}
+assert.equal(parseSeed("M3-AXK4-M9TR"), null, "only a Hard code starts with an A");
 
 // Undo is unlimited and gives back every earlier board.
 {

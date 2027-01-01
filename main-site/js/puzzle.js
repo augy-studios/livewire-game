@@ -14,6 +14,8 @@
 //   wire       a list of dots, from one symbol to the other
 //   portals    sets of two dots that are joined through the air
 //   mix        red and blue wires that meet and unlock a purple one
+//   openings   the only ways into a directional symbol
+//   counter lock   a pair that opens once enough other pairs are joined
 
 import { pickRandomItem } from "./random.js";
 
@@ -61,6 +63,33 @@ export const DIAGONAL_PLANS = {
   },
 };
 
+// Directional symbols and counter locks, for Hard only. `directionalSymbols`
+// is the most a board gets, and `counterLocks` how many locked pairs.
+const NEW_SQUARE = { ...SQUARE_PLANS.large.portals, portalSets: 0 };
+const NEW_DIAGONAL = { ...DIAGONAL_PLANS.large.portals, portalSets: 0 };
+export const NEW_NODE_PLANS = {
+  square: {
+    directional: { ...NEW_SQUARE, directionalSymbols: 7, counterLocks: 0 },
+    counter: { ...NEW_SQUARE, directionalSymbols: 0, counterLocks: 1 },
+    directionalCounter: { ...NEW_SQUARE, directionalSymbols: 5, counterLocks: 1 },
+    directionalPortals: { ...SQUARE_PLANS.large.portals, directionalSymbols: 5, counterLocks: 0 },
+    mixCounter: { ...SQUARE_PLANS.large.mix, directionalSymbols: 0, counterLocks: 1 },
+  },
+  diagonal: {
+    directional: { ...NEW_DIAGONAL, directionalSymbols: 6, counterLocks: 0 },
+    counter: { ...NEW_DIAGONAL, directionalSymbols: 0, counterLocks: 1 },
+    directionalCounter: { ...NEW_DIAGONAL, directionalSymbols: 4, counterLocks: 1 },
+    directionalPortals: { ...DIAGONAL_PLANS.large.portals, directionalSymbols: 4, counterLocks: 0 },
+    mixCounter: { ...DIAGONAL_PLANS.large.mix, directionalSymbols: 0, counterLocks: 1 },
+  },
+};
+const NEW_NODE_CHANCE = 1 / 3;
+const NEW_NODE_SHARES = { directional: 3, counter: 3, directionalCounter: 2, directionalPortals: 1, mixCounter: 1 };
+// How often a directional symbol has a second opening, which leads nowhere.
+const FALSE_OPENING_CHANCE = 0.35;
+// A board of directional symbols has at least this many that block some way in.
+const FEWEST_DIRECTIONAL = 3;
+
 // How often a board is diagonal, and how often each twist comes up.
 const DIAGONAL_CHANCE = 0.3;
 const TWIST_SHARES = {
@@ -77,32 +106,43 @@ const MOST_SOLVER_STEPS = 8000;
 // The distance between two rows of a diagonal board, in steps.
 export const DIAGONAL_ROW_HEIGHT = Math.sqrt(3) / 2;
 
-// The plan for a board of one size: "small", "medium" or "large".
-export function choosePlan(size, random) {
+// Each twist takes up its share of a line, and a random point picks one.
+function pickTwist(plans, shares, random) {
+  const twistNames = Object.keys(plans);
+  let totalShares = 0;
+  for (const twistName of twistNames) {
+    totalShares += shares[twistName];
+  }
+
+  let remaining = random() * totalShares;
+  for (const twistName of twistNames) {
+    remaining -= shares[twistName];
+    if (remaining < 0) {
+      return plans[twistName];
+    }
+  }
+  return plans[twistNames[0]];
+}
+
+// The plan for a board of one size: "small", "medium" or "large". With
+// `canHaveNewNodes`, one board in three has directional symbols, a counter
+// lock, or both.
+export function choosePlan(size, random, canHaveNewNodes = false) {
   if (size === "small") {
     return STARTER_PLAN;
+  }
+  if (canHaveNewNodes && random() < NEW_NODE_CHANCE) {
+    if (random() < DIAGONAL_CHANCE) {
+      return pickTwist(NEW_NODE_PLANS.diagonal, NEW_NODE_SHARES, random);
+    }
+    return pickTwist(NEW_NODE_PLANS.square, NEW_NODE_SHARES, random);
   }
 
   let plans = SQUARE_PLANS[size];
   if (random() < DIAGONAL_CHANCE) {
     plans = DIAGONAL_PLANS[size];
   }
-
-  // Each twist takes up its share of a line, and a random point picks one.
-  const twistNames = Object.keys(plans);
-  let totalShares = 0;
-  for (const twistName of twistNames) {
-    totalShares += TWIST_SHARES[size][twistName];
-  }
-
-  let remaining = random() * totalShares;
-  for (const twistName of twistNames) {
-    remaining -= TWIST_SHARES[size][twistName];
-    if (remaining < 0) {
-      return plans[twistName];
-    }
-  }
-  return plans[twistNames[0]];
+  return pickTwist(plans, TWIST_SHARES[size], random);
 }
 
 /* ---- small helpers ---- */
@@ -311,12 +351,49 @@ function placeDiagonalDots(rowSpans, leftEdge, side, isSideways) {
   return { positions, neighbours, plainPaths: [path], isDiagonal: true, isSideways };
 }
 
+/* ---- ways in ---- */
+
+// Whether a wire can go between two dots: the grid joins them, and neither is
+// a directional symbol with no opening on that side.
+export function canConnect(puzzle, firstDot, secondDot) {
+  if (!puzzle.neighbours[firstDot].includes(secondDot)) {
+    return false;
+  }
+  const firstOpenings = puzzle.openings.get(firstDot);
+  const secondOpenings = puzzle.openings.get(secondDot);
+  const canLeave = firstOpenings === undefined || firstOpenings.includes(secondDot);
+  const canEnter = secondOpenings === undefined || secondOpenings.includes(firstDot);
+  return canLeave && canEnter;
+}
+
+// The pairs in an order they can be drawn in: whatever is locked comes after
+// what unlocks it.
+export function listDrawingOrder(puzzle) {
+  const counterPairs = puzzle.counterLocks.map((lock) => lock.pairIndex);
+  function lateness(pairIndex) {
+    if (counterPairs.includes(pairIndex)) {
+      return 2;
+    }
+    if (puzzle.mix !== null && puzzle.mix.purple === pairIndex) {
+      return 1;
+    }
+    return 0;
+  }
+  const order = puzzle.pairs.map((pair, pairIndex) => pairIndex);
+  return order.sort((first, second) => lateness(first) - lateness(second));
+}
+
 /* ---- the solver ---- */
 
 // Every way to join all the pairs with no two wires on one dot, up to
 // `mostAnswers` of them. Returns null if it takes too many steps.
 export function findSolutions(puzzle, mostAnswers) {
-  const { neighbours, pairs, portals } = puzzle;
+  const { pairs, portals } = puzzle;
+  // With directional symbols, only the ways their openings leave.
+  let { neighbours } = puzzle;
+  if (puzzle.openings.size > 0) {
+    neighbours = puzzle.neighbours.map((nextTo, dot) => nextTo.filter((neighbour) => canConnect(puzzle, dot, neighbour)));
+  }
   const dotCount = neighbours.length;
   const pairCount = pairs.length;
   const isUsed = new Uint8Array(dotCount);
@@ -642,6 +719,67 @@ function cutIntoWires(plan, paths, neighbours, random) {
   return { wires, portals, mix, shortcutCount: countShortcuts(wires, neighbours) };
 }
 
+/* ---- directional symbols and counter locks ---- */
+
+// Gives some symbols walls, with an opening where the answer goes in, and
+// now and then a second one that leads nowhere. A mix's meeting point is left
+// alone, as three wires go in there.
+function addOpenings(puzzle, mostSymbols, random) {
+  const choices = [];
+  puzzle.solution.forEach((wire, pairIndex) => {
+    const isInMix = puzzle.mix !== null && Object.values(puzzle.mix).includes(pairIndex);
+    if (!isInMix) {
+      choices.push({ symbol: wire[0], wayIn: wire[1] });
+      choices.push({ symbol: lastItem(wire), wayIn: wire[wire.length - 2] });
+    }
+  });
+  // A wall only matters where there are other ways in.
+  let worthwhile = choices.filter(({ symbol }) => puzzle.neighbours[symbol].length >= 3);
+  const allSymbols = new Set(puzzle.pairs.flat());
+
+  while (worthwhile.length > 0 && puzzle.openings.size < mostSymbols) {
+    const choice = pickRandomItem(random, worthwhile);
+    worthwhile = worthwhile.filter((other) => other !== choice);
+    const openings = [choice.wayIn];
+    const falseWaysIn = puzzle.neighbours[choice.symbol].filter((dot) => dot !== choice.wayIn && !allSymbols.has(dot));
+    if (random() < FALSE_OPENING_CHANCE && falseWaysIn.length > 0) {
+      openings.push(pickRandomItem(random, falseWaysIn));
+    }
+    puzzle.openings.set(choice.symbol, openings);
+  }
+}
+
+// Once the grid is final: no opening onto a stretch that was taken out, and no
+// walls that block nothing.
+function tidyOpenings(puzzle) {
+  for (const [symbol, openings] of puzzle.openings) {
+    const nextTo = puzzle.neighbours[symbol];
+    const openingsLeft = openings.filter((dot) => nextTo.includes(dot));
+    if (openingsLeft.length === nextTo.length) {
+      puzzle.openings.delete(symbol);
+    } else {
+      puzzle.openings.set(symbol, openingsLeft);
+    }
+  }
+}
+
+// Locks a pair until at least half of the others, but not all, are joined.
+function addCounterLocks(puzzle, lockCount, random) {
+  let freePairs = puzzle.pairs.map((pair, pairIndex) => pairIndex);
+  if (puzzle.mix !== null) {
+    freePairs = freePairs.filter((pairIndex) => !Object.values(puzzle.mix).includes(pairIndex));
+  }
+  const fewestNeeded = Math.ceil(puzzle.pairs.length / 2);
+  const mostNeeded = puzzle.pairs.length - 2;
+
+  for (let lockNumber = 0; lockNumber < lockCount; lockNumber++) {
+    const pairIndex = pickRandomItem(random, freePairs);
+    freePairs = freePairs.filter((freePair) => freePair !== pairIndex);
+    const neededCount = fewestNeeded + Math.floor(random() * (mostNeeded - fewestNeeded + 1));
+    puzzle.counterLocks.push({ pairIndex, neededCount });
+  }
+}
+
 /* ---- the puzzle maker ---- */
 
 // Makes a puzzle one try at a time, so a slow phone never stops for long:
@@ -656,6 +794,10 @@ function cutIntoWires(plan, paths, neighbours, random) {
 //   portals       sets of two dots
 //   mix           null, or which wires are { red, blue, purple }. Red and
 //                 blue both end at purple's first symbol
+//   openings      for each directional symbol, the dots it can be entered
+//                 from
+//   counterLocks  locked pairs, each { pairIndex, neededCount }: how many
+//                 other pairs have to be joined first
 //   solution      its one answer, a list of wires
 //   removedCount  how many stretches of grid were taken out
 //   isDiagonal, isSideways
@@ -716,13 +858,25 @@ export class PuzzleMaker {
     }
 
     const puzzle = buildPuzzleFromCut(board, cut);
+    const { directionalSymbols = 0, counterLocks = 0 } = this.plan;
+    if (directionalSymbols > 0) {
+      addOpenings(puzzle, directionalSymbols, this.random);
+    }
     let mostRemovals = Infinity;
     if (this.puzzle !== null) {
       mostRemovals = this.puzzle.removedCount;
     }
-    if (removeOtherSolutions(puzzle, mostRemovals)) {
-      this.puzzle = puzzle;
+    if (!removeOtherSolutions(puzzle, mostRemovals)) {
+      return this.isDone;
     }
+    tidyOpenings(puzzle);
+    if (directionalSymbols > 0 && puzzle.openings.size < FEWEST_DIRECTIONAL) {
+      return this.isDone;
+    }
+    if (counterLocks > 0) {
+      addCounterLocks(puzzle, counterLocks, this.random);
+    }
+    this.puzzle = puzzle;
     return this.isDone;
   }
 
@@ -751,6 +905,8 @@ function buildPuzzleFromCut(board, cut) {
     isSideways: board.isSideways,
     portals: cut.portals,
     mix: cut.mix,
+    openings: new Map(),
+    counterLocks: [],
     solution: cut.wires,
     removedCount: 0,
     neighbours,

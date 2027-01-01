@@ -1,14 +1,16 @@
 // Draws a game on a canvas as neon tubes on a dark field. It only draws:
 // taking touches and keys is board.js's job.
 
-import { isFeederPair, isJoined, isLocked } from "./rules.js";
-import { SYMBOLS, traceSymbol } from "./symbols.js";
+import { countUntilUnlocked, isFeederPair, isJoined, isLocked } from "./rules.js";
+import { SYMBOLS, symbolMiddle, traceSymbol } from "./symbols.js";
 
 export const HINT_MILLISECONDS = 3500; // how long a hint shows
 export const GLOW_MILLISECONDS = 1100; // how long a solved board flashes
 
 const PORTAL_COLOURS = ["#bff5ee", "#ffd7a3"]; // for a portal no wire goes through
 const LOCKED_COLOUR = "#a8b5b2";
+const WALL_RADIUS = 0.45; // of a directional symbol, in steps
+const OPENING_HALF_ANGLE = 0.46; // half the gap in its wall, in radians
 const LARGEST_STEP = 76; // pixels between two dots, at most
 
 const FIELD_COLOURS = {
@@ -79,6 +81,9 @@ export class BoardPainter {
   //   cursorDot     where the keyboard is, or -1
   //   isCursorHeld  whether the keyboard has hold of a wire
   //   glow          0 to 1, the flash of a solved board
+  //   leavingWires  wires on their way off the board, a list of
+  //                 { pairIndex, dots, wasJoined, progress }, where progress
+  //                 is 0 to 1 and the first dot is the last to go
   //   time          for what moves, in milliseconds
   draw(state, marks) {
     const { canvasContext } = this;
@@ -95,6 +100,9 @@ export class BoardPainter {
     this.drawPortals(state, marks);
     if (marks.hint !== null) {
       this.drawHint(state, marks.hint);
+    }
+    for (const leavingWire of marks.leavingWires) {
+      this.drawLeavingWire(state, leavingWire);
     }
     state.wires.forEach((wire, pairIndex) => {
       if (wire.length >= 2) {
@@ -201,19 +209,36 @@ export class BoardPainter {
   }
 
   // Makes a line through dots the current path, broken where a portal
-  // carries it.
-  traceWire(state, dots) {
+  // carries it. `stepsShown` stops it part of the way along. Returns the dots
+  // it got to, and the point where it ends.
+  traceWire(state, dots, stepsShown = Infinity) {
     const { canvasContext } = this;
+    const reachedDots = [];
+    let stepsLeft = stepsShown;
+    let endPoint = this.dotPoint(state, dots[0]);
     canvasContext.beginPath();
-    dots.forEach((dot, index) => {
+
+    for (let index = 0; index < dots.length; index++) {
+      const dot = dots[index];
       const point = this.dotPoint(state, dot);
       const cameThroughPortal = index > 0 && state.portalExits.get(dot) === dots[index - 1];
       if (index === 0 || cameThroughPortal) {
         canvasContext.moveTo(...point);
-      } else {
+      } else if (stepsLeft >= 1) {
         canvasContext.lineTo(...point);
+        stepsLeft--;
+      } else {
+        endPoint = [
+          endPoint[0] + (point[0] - endPoint[0]) * stepsLeft,
+          endPoint[1] + (point[1] - endPoint[1]) * stepsLeft,
+        ];
+        canvasContext.lineTo(...endPoint);
+        break;
       }
-    });
+      endPoint = point;
+      reachedDots.push(dot);
+    }
+    return { reachedDots, endPoint };
   }
 
   get wireWidth() {
@@ -231,11 +256,26 @@ export class BoardPainter {
   }
 
   drawWire(state, pairIndex, glow) {
-    const { canvasContext, wireWidth } = this;
-    const wire = state.wires[pairIndex];
     const { colour } = SYMBOLS[state.symbols[pairIndex]];
+    const { reachedDots } = this.traceWire(state, state.wires[pairIndex]);
+    this.strokeWire(state, reachedDots, colour, glow);
+  }
+
+  // A wire being cleared: what is left of it, with a spark where it burns
+  // back towards its first dot.
+  drawLeavingWire(state, { pairIndex, dots, progress }) {
+    const { colour } = SYMBOLS[state.symbols[pairIndex]];
+    const stepCount = dots.filter((dot, index) => index > 0 && state.portalExits.get(dot) !== dots[index - 1]).length;
+    const { reachedDots, endPoint } = this.traceWire(state, dots, stepCount * (1 - progress));
+    this.strokeWire(state, reachedDots, colour, 0);
+    this.canvasContext.fillStyle = "#ffffff";
+    this.fillSmallDiamond(...endPoint, this.wireWidth * 1.1);
+  }
+
+  // Strokes the current path as a lit wire, with a diamond on each dot.
+  strokeWire(state, dots, colour, glow) {
+    const { canvasContext, wireWidth } = this;
     canvasContext.strokeStyle = colour;
-    this.traceWire(state, wire);
 
     if (!this.isHighContrast) {
       for (const glowWidth of WIRE_GLOW_WIDTHS) {
@@ -255,7 +295,7 @@ export class BoardPainter {
       canvasContext.stroke();
     }
     canvasContext.fillStyle = colour;
-    for (const dot of wire) {
+    for (const dot of dots) {
       this.fillSmallDiamond(...this.dotPoint(state, dot), wireWidth * 1.15);
     }
   }
@@ -283,6 +323,12 @@ export class BoardPainter {
     const lineWidth = Math.max(2, this.step * 0.05);
     let radius = this.step * 0.31;
 
+    const neededCount = countUntilUnlocked(state, pairIndex);
+    if (neededCount > 0) {
+      this.drawWall(state, dot, LOCKED_COLOUR, false);
+      this.drawCounterLock(pointX, pointY, radius, lineWidth, SYMBOLS[state.symbols[pairIndex]].shape, neededCount);
+      return;
+    }
     if (isLocked(state, pairIndex)) {
       if (dot === state.puzzle.pairs[pairIndex][0]) {
         this.drawMeetingPoint(state, pointX, pointY, radius, lineWidth);
@@ -302,7 +348,13 @@ export class BoardPainter {
     }
 
     const { shape, colour } = SYMBOLS[state.symbols[pairIndex]];
-    if (!isJoined(state, pairIndex)) {
+    // The symbol a wire is clearing towards stays lit until it gets there.
+    const isWireArriving = marks.leavingWires.some(
+      (leavingWire) => leavingWire.wasJoined && leavingWire.pairIndex === pairIndex && leavingWire.dots[0] === dot
+    );
+    const isLit = isJoined(state, pairIndex) || isWireArriving;
+    this.drawWall(state, dot, colour, isLit);
+    if (!isLit) {
       traceSymbol(canvasContext, shape, pointX, pointY, radius);
       this.strokeAsTube(colour, lineWidth);
       return;
@@ -321,6 +373,83 @@ export class BoardPainter {
     canvasContext.fill();
     canvasContext.fillStyle = "#ffffff";
     this.fillSmallDiamond(pointX, pointY, this.step * 0.1);
+  }
+
+  // The wall of a directional symbol: a ring with a gap for each way in, and an
+  // arrow in the gap while there is no wire.
+  drawWall(state, dot, colour, isLit) {
+    const openings = state.puzzle.openings.get(dot);
+    if (openings === undefined) {
+      return;
+    }
+    const { canvasContext } = this;
+    const [pointX, pointY] = this.dotPoint(state, dot);
+    const wallRadius = this.step * WALL_RADIUS;
+    const openingAngles = openings.map((opening) => {
+      const [openingX, openingY] = this.dotPoint(state, opening);
+      return Math.atan2(openingY - pointY, openingX - pointX);
+    });
+    openingAngles.sort((first, second) => first - second);
+
+    // One arc from the end of each gap to the start of the next, round again
+    // to the first.
+    canvasContext.globalAlpha = 1;
+    canvasContext.lineCap = "butt";
+    openingAngles.forEach((angle, index) => {
+      let nextAngle = openingAngles[0] + Math.PI * 2;
+      if (index + 1 < openingAngles.length) {
+        nextAngle = openingAngles[index + 1];
+      }
+      canvasContext.beginPath();
+      canvasContext.arc(pointX, pointY, wallRadius, angle + OPENING_HALF_ANGLE, nextAngle - OPENING_HALF_ANGLE);
+      // A dark edge keeps the grid from running into the wall.
+      canvasContext.strokeStyle = this.colours.background;
+      canvasContext.lineWidth = Math.max(5, this.step * 0.13);
+      canvasContext.stroke();
+      canvasContext.strokeStyle = colour;
+      canvasContext.lineWidth = Math.max(2.5, this.step * 0.065);
+      canvasContext.stroke();
+    });
+    canvasContext.lineCap = "round";
+
+    if (!isLit) {
+      for (const angle of openingAngles) {
+        this.drawOpeningArrow(pointX, pointY, angle, colour);
+      }
+    }
+  }
+
+  // A small arrowhead in a gap, pointing in.
+  drawOpeningArrow(pointX, pointY, angle, colour) {
+    const { canvasContext, step } = this;
+    canvasContext.save();
+    canvasContext.translate(pointX, pointY);
+    canvasContext.rotate(angle);
+    canvasContext.beginPath();
+    canvasContext.moveTo(step * 0.4, 0);
+    canvasContext.lineTo(step * 0.53, -step * 0.1);
+    canvasContext.lineTo(step * 0.53, step * 0.1);
+    canvasContext.closePath();
+    canvasContext.fillStyle = colour;
+    canvasContext.fill();
+    canvasContext.restore();
+  }
+
+  // A symbol behind a counter lock: grey, with how many more pairs it needs.
+  drawCounterLock(pointX, pointY, radius, lineWidth, shape, neededCount) {
+    const { canvasContext } = this;
+    traceSymbol(canvasContext, shape, pointX, pointY, radius);
+    canvasContext.fillStyle = this.colours.lockedFill;
+    canvasContext.fill();
+    canvasContext.strokeStyle = LOCKED_COLOUR;
+    canvasContext.lineWidth = lineWidth;
+    canvasContext.stroke();
+
+    canvasContext.fillStyle = "#ffffff";
+    canvasContext.font = `${Math.round(radius * 1.1)}px Jua, sans-serif`;
+    canvasContext.textAlign = "center";
+    canvasContext.textBaseline = "middle";
+    canvasContext.fillText(String(neededCount), pointX, pointY + symbolMiddle(shape, radius) + radius * 0.06);
   }
 
   // Where a mix's three wires meet, until red and blue get there: half of
@@ -390,7 +519,7 @@ export class BoardPainter {
       canvasContext.setLineDash([5, 4]);
     }
     canvasContext.beginPath();
-    canvasContext.arc(pointX, pointY, this.step * 0.46, 0, Math.PI * 2);
+    canvasContext.arc(pointX, pointY, this.step * 0.52, 0, Math.PI * 2);
     canvasContext.stroke();
     canvasContext.setLineDash([]);
   }

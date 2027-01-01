@@ -4,6 +4,7 @@ A neon puzzle. Join each pair of symbols with a wire, and never let two wires sh
 
 - Endless levels in Easy, Medium and Hard, with an optional time limit
 - Portals, missing dots, diagonal boards, and red and blue wires that unlock purple
+- In Hard, symbols that only take a wire through a gap in their wall, and pairs that unlock once enough others are joined
 - Unlimited undo, and hints that cost part of the score
 - A seed for every level, to copy and play again
 - A replay after every level, with a link to share it

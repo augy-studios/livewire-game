@@ -23,14 +23,14 @@ The project's own [README](../README.md) covers the game, the setup and the chec
 |---|---|
 | The puzzle and the rules, shared with the API | `random`, `puzzle`, `rules`, `seed`, `replay-format` |
 | Drawing and touching a board | `board`, `board-painter`, `symbols` |
-| Playing a level | `level-play`, `game`, `level-queue`, `confirm-button` |
+| Playing a level | `level-play`, `game`, `captions`, `level-queue`, `confirm-button` |
 | Replays | `replay-steps`, `replay-player` |
 | Races | `race`, `race-session`, `peer-connection`, `qr-code` |
 | Scores and settings | `leaderboard`, `settings`, `storage`, `api-client` |
 | The page itself | `app`, `interface`, `icons`, `home-demo`, `confetti`, `update-bar` |
 | The look | `theme`, `theme-dialog`, `glass`, `glass-page`, `glass-blobs` |
 
-The first row has no page code in it. The server imports the same files to replay a level, so the two always agree on a score. A change to those files changes what old seeds and replays mean.
+The first row has no page code in it. The server imports the same files to replay a level, so the two always agree on a score. A change to those files changes what old seeds and replays mean. That is why a Hard seed that can have walled symbols and counter locks starts its code with an A, as in `H12-ABXK-M9TR`: seeds from before them have no A and keep their puzzles.
 
 ## The API
 

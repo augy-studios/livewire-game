@@ -11,7 +11,7 @@
 export const PEER_PREFIX = "uwuneon-";
 export const CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXYZ23456789";
 export const CODE_LENGTH = 6;
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const CONNECT_TIMEOUT_MILLISECONDS = 15000;
 // Setting up a relay adds a little time.
 export const RELAY_TIMEOUT_MILLISECONDS = 20000;

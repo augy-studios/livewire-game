@@ -237,6 +237,9 @@ export class ReplayPlayer {
     if (isNextEntry) {
       const entry = this.log[this.position];
       const events = applyEntry(this.state, entry);
+      if (events !== null) {
+        this.board.followEntry(entry);
+      }
       const isPointingHint = entry[1] === HINT && events !== null && events[0].kind === "showNext";
       if (isPointingHint) {
         this.board.showHint({ pairIndex: events[0].pairIndex, dots: events[0].dots });

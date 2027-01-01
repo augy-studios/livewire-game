@@ -13,7 +13,7 @@
 // A new worker waits. It takes over only when the person presses Reload on the
 // update bar (js/update-bar.js), which posts "skip-waiting".
 
-const VERSION = "v2";
+const VERSION = "v3";
 const CACHE_PREFIX = "uwuneon-";
 const OLD_CACHE_PREFIX = "livewire-offline";
 const CACHE_NAME = CACHE_PREFIX + VERSION;
@@ -51,6 +51,7 @@ const PRECACHE = [
   "/js/board.js",
   "/js/symbols.js",
   "/js/game.js",
+  "/js/captions.js",
   "/js/level-queue.js",
   "/js/replay-player.js",
   "/js/leaderboard.js",

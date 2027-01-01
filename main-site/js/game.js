@@ -8,6 +8,7 @@
 
 import { apiClient } from "./api-client.js";
 import { Board } from "./board.js";
+import { describeLock, describePuzzle } from "./captions.js";
 import { askTwice, disarmButtons } from "./confirm-button.js";
 import { celebrate } from "./confetti.js";
 import {
@@ -25,7 +26,7 @@ import {
 import { LevelPlay } from "./level-play.js";
 import { countWaitingLevels, isLevelWaiting, nameLevel, outcomeOfLevel, queueLevel, sendWaitingLevels } from "./level-queue.js";
 import { REPLAY_VERSION } from "./replay-format.js";
-import { DIFFICULTIES, REACH, TIME_LIMITS, isLevel, isLocked, joinedCount, scoreGame } from "./rules.js";
+import { DIFFICULTIES, REACH, TIME_LIMITS, isLevel, joinedCount, scoreGame } from "./rules.js";
 import { createSeed, parseSeed } from "./seed.js";
 import { getSettings, saveSettings, vibrate } from "./settings.js";
 import { readJson, removeText, writeJson } from "./storage.js";
@@ -171,7 +172,7 @@ function beginLevel(newDetails) {
   const { seed } = details;
   findById("playTitle").textContent = `${DIFFICULTIES[seed.difficulty].label}, level ${seed.level}`;
   findById("rankedNote").textContent = describeRanking(details);
-  setCaption(openingCaption());
+  setCaption(describePuzzle(level.state));
   level.resume();
   renderPlay();
   renderPaused();
@@ -225,24 +226,6 @@ function setCaption(text) {
   }
 }
 
-function mixCaption() {
-  const { mix } = level.state.puzzle;
-  if (mix !== null && isLocked(level.state, mix.purple)) {
-    return "Join red and blue at the two-coloured shape to unlock purple.";
-  }
-  return "";
-}
-
-function openingCaption() {
-  if (level.state.puzzle.mix !== null) {
-    return mixCaption();
-  }
-  if (level.state.puzzle.portals.length > 0) {
-    return "Into one portal, out of the other.";
-  }
-  return "Join each pair. No crossing.";
-}
-
 function onLevelEvents(events) {
   const [firstEvent] = events;
   if (firstEvent.type === "hint") {
@@ -252,7 +235,7 @@ function onLevelEvents(events) {
       setCaption("Try this one next.");
     }
   } else {
-    setCaption(mixCaption());
+    setCaption(describeLock(level.state));
   }
 
   if (events.some((event) => event.type === "joined")) {

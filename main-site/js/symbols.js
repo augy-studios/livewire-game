@@ -26,6 +26,14 @@ const POLYGONS = {
   octagon: { corners: 8, firstAngle: Math.PI / 8, size: 1.04, shiftDown: 0 },
 };
 
+// How far below its dot the middle of a symbol is, for writing inside it.
+export function symbolMiddle(shape, radius) {
+  if (shape === "circle") {
+    return 0;
+  }
+  return POLYGONS[shape].shiftDown * radius;
+}
+
 // Makes a symbol's outline the canvas's current path, ready to fill or stroke.
 export function traceSymbol(canvasContext, shape, centreX, centreY, radius) {
   canvasContext.beginPath();

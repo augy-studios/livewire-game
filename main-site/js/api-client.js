@@ -76,7 +76,9 @@ async function sendRequest(method, path, body = null, timeout = USUAL_TIMEOUT) {
 
 export const apiClient = {
   startRun(difficulty, level, timeLimitSeconds) {
-    const body = { clientKey: getClientKey(), difficulty, level, timeLimitSeconds };
+    // An older version of this page does not say this, and is dealt a puzzle
+    // it can draw.
+    const body = { clientKey: getClientKey(), difficulty, level, timeLimitSeconds, knowsNewNodes: true };
     return sendRequest("POST", "/api/run/start", body, START_TIMEOUT);
   },
 

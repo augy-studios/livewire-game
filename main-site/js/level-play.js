@@ -107,6 +107,7 @@ export class LevelPlay {
       return null;
     }
     this.log.push(entry);
+    this.board.followEntry(entry);
     this.board.clearHint();
     this.onEvents(events);
     if (this.isOver) {
