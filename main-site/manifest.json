@@ -1,16 +1,23 @@
 {
-    "name": "Live Wire by UwU Apps",
-    "short_name": "Live Wire",
-    "description": "A simple livewire app; view live livewire at a glance!",
+    "name": "uwuNeon by UwU Apps",
+    "short_name": "uwuNeon",
+    "description": "Join the neon symbols without crossing a wire. Clear endless levels, chase high scores and race your friends!",
     "icons": [{
-            "src": "LWG-192.png",
+            "src": "/NNG-192.png",
             "type": "image/png",
             "sizes": "192x192"
         },
         {
-            "src": "LWG-512.png",
+            "src": "/NNG-512.png",
             "type": "image/png",
-            "sizes": "512x512"
+            "sizes": "512x512",
+            "purpose": "any"
+        },
+        {
+            "src": "/NNG-512.png",
+            "type": "image/png",
+            "sizes": "512x512",
+            "purpose": "maskable"
         }
     ],
     "screenshots": [{
@@ -32,13 +39,12 @@
     "display": "standalone",
     "display_override": ["fullscreen", "minimal-ui", "window-controls-overlay"],
     "orientation": "any",
-    "id": "livewire",
+    "id": "uwuneon",
     "dir": "ltr",
     "scope": "/",
     "lang": "en",
     "categories": [
-        "entertainment",
-        "lifestyle",
-        "utilities"
+        "games",
+        "entertainment"
     ]
 }

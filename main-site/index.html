@@ -2,6 +2,48 @@
 <html lang="en">
 
 <head>
+    <meta charset="utf-8">
+    <title>uwuNeon | UwU Apps</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="description" content="Join the neon symbols without crossing a wire. Clear endless levels, chase high scores and race your friends!">
+
+    <script>
+        // Puts the saved theme on the page before the first paint. It repeats
+        // APP_KEY and the daylight hours from js/theme.js: change them together.
+        (function () {
+            var appKey = "uwuneon";
+            var preference = null;
+            var colorTheme = null;
+            try {
+                preference = localStorage.getItem(appKey + ".mode");
+                colorTheme = localStorage.getItem(appKey + ".colorTheme");
+            } catch (error) {
+                // Storage is blocked, so the defaults below are used.
+            }
+            if (preference !== "dark" && preference !== "time") {
+                preference = "light";
+            }
+            if (!colorTheme) {
+                colorTheme = "classic";
+            }
+
+            var mode = preference;
+            if (preference === "time") {
+                var hour = new Date().getHours();
+                if (hour >= 9 && hour < 18) {
+                    mode = "light";
+                } else {
+                    mode = "dark";
+                }
+            }
+
+            var root = document.documentElement;
+            root.setAttribute("data-mode-preference", preference);
+            root.setAttribute("data-mode", mode);
+            root.setAttribute("data-color-theme", colorTheme);
+        })();
+    </script>
+
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-FMCYFTFPEL"></script>
     <script>
@@ -18,44 +60,414 @@
         crossorigin="anonymous"></script>
 
     <link rel="manifest" href="/manifest.json" />
-
-    <meta charset="utf-8">
-    <title>Live Wire | UwU Apps</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="A simple livewire app; view live livewire at a glance!">
+    <link rel="canonical" href="https://neon.uwuapps.org/" />
 
     <meta property="og:type" content="website">
-    <meta property="og:title" content="Live Wire | UwU Apps" />
+    <meta property="og:url" content="https://neon.uwuapps.org/" />
+    <meta property="og:title" content="uwuNeon | UwU Apps" />
     <meta property="og:site_name" content="UwU Apps" />
-    <meta property="og:description" content="A simple livewire app; view live livewire at a glance!" />
+    <meta property="og:description" content="Join the neon symbols without crossing a wire. Clear endless levels, chase high scores and race your friends!" />
 
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Jua">
-    <link rel="stylesheet" href="/style.css">
+    <!-- The font is served from this site, so it is there offline too. -->
+    <link rel="preload" href="/fonts/jua-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/css/liquid-glass.css">
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/style.css">
     <meta name="theme-color" content="#ccffcc" />
 
     <!-- Embed Image -->
-    <link rel="apple-touch-icon" href="/LWG-main.png">
+    <link rel="apple-touch-icon" href="/NNG-main.png">
     <link rel="icon" href="/favicon.ico">
     <link rel="shortcut icon" href="/favicon.ico">
     <meta name="twitter:card" content="summary">
-    <meta name="twitter:image:src" content="/LWG-main.png">
-    <meta property="og:image" content="/LWG-main.png" />
-
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-    <script defer="" src="https://use.fontawesome.com/releases/v6.5.2/js/all.js"></script>
+    <meta name="twitter:image:src" content="https://neon.uwuapps.org/NNG-main.png">
+    <meta property="og:image" content="https://neon.uwuapps.org/NNG-main.png" />
 </head>
 
-<body>
-    Live Wire
+<body data-view="homeView">
+    <header class="topbar glass">
+        <button class="brand" type="button" data-go-home>
+            <img src="/NNG-192.png" alt="" width="36" height="36">
+            <span>uwuNeon</span>
+        </button>
+        <nav class="topbar-buttons" aria-label="Menu">
+            <button class="icon-btn" id="helpButton" type="button" aria-label="How to play"><span class="icon" data-icon="help"></span></button>
+            <button class="icon-btn" id="leaderboardButton" type="button" aria-label="Leaderboard"><span class="icon" data-icon="trophy"></span></button>
+            <button class="icon-btn" id="themeButton" type="button" aria-label="Theme"><span class="icon" data-icon="palette"></span></button>
+            <button class="icon-btn" id="settingsButton" type="button" aria-label="Settings"><span class="icon" data-icon="settings"></span></button>
+        </nav>
+    </header>
 
-    <script src="/script.js"></script>
+    <main class="page">
 
-    <script>
-        if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.register('/sw.js');
-        }
-    </script>
-    
+        <!-- Home: choose a level, paste a seed, or race. -->
+        <section class="view home-view" id="homeView">
+            <div class="neon-field home-board" id="homeBoard"></div>
+            <div class="home-controls">
+                <div class="card">
+                    <h1>Light every wire</h1>
+                    <p class="muted">Join each pair of symbols. No two wires can share a dot.</p>
+
+                    <p class="field-label">Difficulty</p>
+                    <div class="choice-row" id="homeDifficulty" role="group" aria-label="Difficulty">
+                        <button class="choice" type="button" data-difficulty="easy">Easy</button>
+                        <button class="choice" type="button" data-difficulty="medium">Medium</button>
+                        <button class="choice" type="button" data-difficulty="hard">Hard</button>
+                    </div>
+                    <p class="field-label">Time limit</p>
+                    <div class="choice-row" id="homeTimeLimit" role="group" aria-label="Time limit for a level">
+                        <button class="choice" type="button" data-time-limit="0">None</button>
+                        <button class="choice" type="button" data-time-limit="120">2 min</button>
+                        <button class="choice" type="button" data-time-limit="60">1 min</button>
+                        <button class="choice" type="button" data-time-limit="30">30 sec</button>
+                    </div>
+
+                    <button class="button is-main is-large" id="playButton" type="button">
+                        <span class="icon" data-icon="play"></span><span id="playButtonLabel">Play</span>
+                    </button>
+                    <button class="button" id="resumeButton" type="button" hidden>
+                        <span class="icon" data-icon="clock"></span><span>Carry on with your last level</span>
+                    </button>
+                    <p class="note" id="waitingNote" hidden></p>
+                </div>
+
+                <div class="card">
+                    <button class="button" id="openRaceButton" type="button">
+                        <span class="icon" data-icon="group"></span><span>Race with friends</span>
+                    </button>
+                    <form class="inline-form" id="seedForm">
+                        <label class="field-label" for="seedInput">Play a seed</label>
+                        <div class="input-row">
+                            <input id="seedInput" type="text" placeholder="M12-BXK4-M9TR" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">
+                            <button class="button" type="submit">Play</button>
+                        </div>
+                        <p class="note" id="seedNote" role="status"></p>
+                    </form>
+                </div>
+            </div>
+        </section>
+
+        <!-- A level being played. -->
+        <section class="view play-view" id="playView" hidden>
+            <div class="play-head">
+                <div>
+                    <h2 id="playTitle"></h2>
+                    <p class="muted" id="rankedNote"></p>
+                </div>
+                <button class="icon-btn" id="pauseButton" type="button" aria-label="Pause"><span class="icon" data-icon="pause"></span></button>
+            </div>
+            <dl class="score-strip">
+                <div><dt>Score</dt><dd id="playScore">0</dd></div>
+                <div><dt id="playTimeLabel">Time</dt><dd id="playTime">0:00</dd></div>
+                <div><dt>Joined</dt><dd id="playJoined">0/0</dd></div>
+            </dl>
+            <p class="caption" id="playCaption" role="status"></p>
+            <div class="board-frame">
+                <div class="neon-field play-board" id="playBoard"></div>
+                <div class="paused-cover" id="pausedCover" hidden>
+                    <p>Paused</p>
+                    <button class="button is-main" id="continueButton" type="button"><span class="icon" data-icon="play"></span><span>Carry on</span></button>
+                </div>
+            </div>
+            <div class="tool-row">
+                <button class="button" id="undoButton" type="button"><span class="icon" data-icon="undo"></span><span class="button-label">Undo</span></button>
+                <button class="button" id="clearButton" type="button"><span class="icon" data-icon="trash"></span><span class="button-label">Clear</span></button>
+                <button class="button" id="hintButton" type="button"><span class="icon" data-icon="hint"></span><span class="button-label">Hint</span></button>
+                <button class="button" id="giveUpButton" type="button"><span class="icon" data-icon="flag"></span><span class="button-label">Give up</span></button>
+            </div>
+        </section>
+
+        <!-- How a level went, with its replay. -->
+        <section class="view result-view" id="resultView" hidden>
+            <div class="result-side">
+                <div class="card">
+                    <p class="muted" id="resultLevel"></p>
+                    <h2 id="resultTitle"></h2>
+                    <p class="big-score"><span id="resultScore">0</span> <small>points</small></p>
+                    <dl class="details" id="resultScoreLines"></dl>
+                    <dl class="details is-quiet" id="resultStats"></dl>
+                    <p class="note" id="recordStatus" role="status"></p>
+                    <form class="inline-form" id="addNameForm" hidden>
+                        <div class="input-row">
+                            <input id="addNameInput" type="text" aria-label="Leaderboard name" placeholder="Your name" maxlength="20" autocomplete="nickname">
+                            <button class="button" id="addNameButton" type="submit">Add</button>
+                        </div>
+                        <p class="note" id="addNameNote" role="status"></p>
+                    </form>
+                    <button class="button is-main is-large" id="nextButton" type="button"><span class="icon" data-icon="arrowRight"></span><span id="nextButtonLabel">Next level</span></button>
+                    <button class="button" type="button" data-go-home><span class="icon" data-icon="home"></span><span>Home</span></button>
+                </div>
+                <div class="card">
+                    <p class="field-label">This level's seed</p>
+                    <p class="seed-text" id="resultSeed"></p>
+                    <div class="button-row">
+                        <button class="button" id="copySeedButton" type="button"><span class="icon" data-icon="copy"></span><span>Copy</span></button>
+                        <button class="button" id="sameSeedButton" type="button"><span class="icon" data-icon="restart"></span><span>Play again</span></button>
+                    </div>
+                </div>
+            </div>
+            <div class="replay-slot" id="resultReplaySlot"></div>
+        </section>
+
+        <!-- A replay opened from a shared link. -->
+        <section class="view watch-view" id="watchView" hidden>
+            <div class="card watch-head">
+                <h2 id="watchTitle">Replay</h2>
+                <p class="muted" id="watchNote" role="status"></p>
+                <div class="button-row">
+                    <button class="button" id="watchPlaySeedButton" type="button"><span class="icon" data-icon="play"></span><span>Play this seed</span></button>
+                    <button class="button" type="button" data-go-home><span class="icon" data-icon="home"></span><span>Home</span></button>
+                </div>
+            </div>
+            <div class="replay-slot" id="watchReplaySlot"></div>
+        </section>
+
+        <!-- Races. -->
+        <section class="view race-view" id="raceView" hidden>
+            <div class="card" id="raceChoosePanel">
+                <h2>Race with friends</h2>
+                <p class="muted">Everyone gets the same levels at the same time, each on their own device. Up to 8 players.</p>
+                <label class="field-label" for="raceNameInput">Your name</label>
+                <input id="raceNameInput" type="text" maxlength="20" autocomplete="nickname" placeholder="Player">
+                <button class="button is-main is-large" id="hostRaceButton" type="button"><span class="icon" data-icon="qr"></span><span>Start a race</span></button>
+                <form class="inline-form" id="joinRaceForm">
+                    <label class="field-label" for="raceCodeInput">Or join with a code</label>
+                    <div class="input-row">
+                        <input id="raceCodeInput" type="text" placeholder="BXK4M9" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false">
+                        <button class="button" type="submit">Join</button>
+                    </div>
+                </form>
+                <button class="button" type="button" data-go-home><span class="icon" data-icon="home"></span><span>Home</span></button>
+            </div>
+
+            <div class="card race-status-card" id="raceStatusCard" hidden>
+                <p class="note" id="raceStatus" role="status"></p>
+                <button class="button" id="leaveRaceButton" type="button"><span class="icon" data-icon="close"></span><span class="button-label">Leave</span></button>
+            </div>
+
+            <div class="race-columns" id="raceRoom" hidden>
+                <div class="race-main">
+                    <div class="card race-invite" id="raceInvite">
+                        <p class="field-label">Join code</p>
+                        <p class="race-code" id="raceCode"></p>
+                        <div class="race-qr" id="raceQrCode"></div>
+                        <button class="button" id="copyRaceLinkButton" type="button"><span class="icon" data-icon="link"></span><span>Share join link</span></button>
+                        <p class="note">Works best with everyone on the same wifi or hotspot.</p>
+                    </div>
+
+                    <div class="card" id="raceOptions">
+                        <p class="field-label">Difficulty</p>
+                        <div class="choice-row" id="raceDifficulty" role="group" aria-label="Difficulty">
+                        <button class="choice" type="button" data-difficulty="easy">Easy</button>
+                        <button class="choice" type="button" data-difficulty="medium">Medium</button>
+                        <button class="choice" type="button" data-difficulty="hard">Hard</button>
+                    </div>
+                        <p class="field-label">Levels</p>
+                        <div class="choice-row" id="raceLength" role="group" aria-label="Number of levels">
+                            <button class="choice" type="button" data-race-length="1">1</button>
+                            <button class="choice" type="button" data-race-length="3">3</button>
+                            <button class="choice" type="button" data-race-length="5">5</button>
+                            <button class="choice" type="button" data-race-length="10">10</button>
+                        </div>
+                        <p class="field-label">Time limit</p>
+                        <div class="choice-row" id="raceTimeLimit" role="group" aria-label="Time limit for a level">
+                        <button class="choice" type="button" data-time-limit="0">None</button>
+                        <button class="choice" type="button" data-time-limit="120">2 min</button>
+                        <button class="choice" type="button" data-time-limit="60">1 min</button>
+                        <button class="choice" type="button" data-time-limit="30">30 sec</button>
+                    </div>
+                        <label class="field-label" for="raceLevelInput">Starting level</label>
+                        <input id="raceLevelInput" type="number" min="1" max="99999" inputmode="numeric">
+                        <button class="button is-main is-large" id="startRaceButton" type="button"><span class="icon" data-icon="play"></span><span>Start</span></button>
+                        <p class="note" id="raceOptionsNote"></p>
+                    </div>
+
+                    <div class="race-play" id="racePlay" hidden>
+                        <div class="play-head">
+                            <h2 id="raceRoundTitle"></h2>
+                        </div>
+                        <dl class="score-strip">
+                            <div><dt>Score</dt><dd id="raceScore">0</dd></div>
+                            <div><dt id="raceTimeLabel">Time</dt><dd id="raceTime">0:00</dd></div>
+                            <div><dt>Joined</dt><dd id="raceJoined">0/0</dd></div>
+                        </dl>
+                        <p class="caption" id="raceCaption" role="status"></p>
+                        <div class="board-frame">
+                            <div class="neon-field play-board" id="raceBoard"></div>
+                            <div class="countdown" id="raceCountdown" aria-live="assertive" hidden></div>
+                        </div>
+                        <div class="tool-row">
+                            <button class="button" id="raceUndoButton" type="button"><span class="icon" data-icon="undo"></span><span class="button-label">Undo</span></button>
+                            <button class="button" id="raceClearButton" type="button"><span class="icon" data-icon="trash"></span><span class="button-label">Clear</span></button>
+                            <button class="button" id="raceHintButton" type="button"><span class="icon" data-icon="hint"></span><span class="button-label">Hint</span></button>
+                            <button class="button" id="raceGiveUpButton" type="button"><span class="icon" data-icon="flag"></span><span class="button-label">Give up</span></button>
+                        </div>
+                    </div>
+
+                    <div class="replay-slot" id="raceReplaySlot"></div>
+                </div>
+
+                <div class="card race-players-card">
+                    <h3 id="racePlayersTitle">Players</h3>
+                    <ol class="race-players" id="racePlayers"></ol>
+                    <p class="note" id="raceNextNote"></p>
+                    <button class="button is-main" id="nextRoundButton" type="button" hidden><span class="icon" data-icon="arrowRight"></span><span>Next level</span></button>
+                    <button class="button is-main" id="raceAgainButton" type="button" hidden><span class="icon" data-icon="restart"></span><span>Race again</span></button>
+                    <button class="button" id="endRaceButton" type="button" hidden><span class="icon" data-icon="flag"></span><span class="button-label">End the race</span></button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- The one replay player. Script moves it to where it is wanted. -->
+    <div class="card replay-panel" id="replayPanel" hidden>
+        <div class="replay-head">
+            <h3>Replay</h3>
+            <span class="muted" id="replayStep"></span>
+        </div>
+        <div class="choice-row is-wrapping" id="replayRounds" role="group" aria-label="Level to watch"></div>
+        <div class="choice-row is-wrapping" id="replayPlayers" role="group" aria-label="Player to watch"></div>
+        <div class="neon-field replay-board" id="replayBoard"></div>
+        <p class="caption" id="replayCaption"></p>
+        <div class="timeline">
+            <div class="timeline-marks" id="replayTimelineMarks" aria-hidden="true"></div>
+            <input id="replayTimeline" type="range" min="0" max="1" value="0" step="1" aria-label="Replay position">
+        </div>
+        <div class="replay-facts">
+            <span id="replayTime"></span><span id="replayJoined"></span><span id="replayScore"></span>
+        </div>
+        <div class="replay-controls">
+            <button class="icon-btn" id="replayBackButton" type="button" aria-label="Back a step"><span class="icon" data-icon="stepBack"></span></button>
+            <button class="icon-btn is-main" id="replayPlayButton" type="button" aria-label="Play"><span class="icon" data-icon="play"></span></button>
+            <button class="icon-btn" id="replayForwardButton" type="button" aria-label="Forward a step"><span class="icon" data-icon="stepForward"></span></button>
+            <div class="speed-control">
+                <button class="icon-btn small" id="replaySlowerButton" type="button" aria-label="Slower"><span class="icon" data-icon="slower"></span></button>
+                <span id="replaySpeed" aria-live="polite">1x</span>
+                <button class="icon-btn small" id="replayFasterButton" type="button" aria-label="Faster"><span class="icon" data-icon="faster"></span></button>
+            </div>
+        </div>
+        <button class="button" id="replayShareButton" type="button"><span class="icon" data-icon="share"></span><span>Share replay</span></button>
+    </div>
+
+    <div class="modal-backdrop hidden" id="helpDialog">
+        <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="helpDialogTitle">
+            <div class="modal-head">
+                <h2 id="helpDialogTitle">How to play</h2>
+                <button class="icon-btn small" type="button" data-close-dialog aria-label="Close"><span class="icon" data-icon="close"></span></button>
+            </div>
+            <ul class="help-list">
+                <li>Drag from a symbol to its twin. Every pair needs a wire.</li>
+                <li>Two wires cannot share a dot. Drawing over a wire cuts it.</li>
+                <li>Drag back along a wire to shorten it. Tap a symbol to take its wire off.</li>
+                <li>Undo as often as you like. It costs nothing.</li>
+                <li>A wire that goes into a portal comes out of the other one.</li>
+                <li>Where red and blue meet, they unlock purple.</li>
+                <li>Quick wires, harder levels and time limits score more. A hint takes a quarter off.</li>
+            </ul>
+            <p class="modal-section-label">Keys</p>
+            <p class="mode-note">Arrows to move, Space to pick up or put down, Backspace to take a wire off. U undoes, H gives a hint, P pauses.</p>
+        </div>
+    </div>
+
+    <div class="modal-backdrop hidden" id="leaderboardDialog">
+        <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="leaderboardDialogTitle">
+            <div class="modal-head">
+                <h2 id="leaderboardDialogTitle">Leaderboard</h2>
+                <button class="icon-btn small" type="button" data-close-dialog aria-label="Close"><span class="icon" data-icon="close"></span></button>
+            </div>
+            <div class="choice-row" id="leaderboardTabs" role="group" aria-label="Leaderboard">
+                <button class="choice" type="button" data-board="best">Best score</button>
+                <button class="choice" type="button" data-board="total">Total points</button>
+                <button class="choice" type="button" data-board="level">Top level</button>
+            </div>
+            <div class="choice-row" id="leaderboardDifficulty" role="group" aria-label="Difficulty">
+                        <button class="choice" type="button" data-difficulty="easy">Easy</button>
+                        <button class="choice" type="button" data-difficulty="medium">Medium</button>
+                        <button class="choice" type="button" data-difficulty="hard">Hard</button>
+                    </div>
+            <p class="mode-note" id="leaderboardNote" role="status"></p>
+            <ol class="leaderboard-list" id="leaderboardList"></ol>
+        </div>
+    </div>
+
+    <div class="modal-backdrop hidden" id="themeDialog">
+        <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="themeDialogTitle">
+            <div class="modal-head">
+                <h2 id="themeDialogTitle">Theme</h2>
+                <button class="icon-btn small" type="button" data-close-dialog aria-label="Close"><span class="icon" data-icon="close"></span></button>
+            </div>
+            <p class="modal-section-label">Mode</p>
+            <div class="mode-toggle" id="modeToggle" role="group" aria-label="Mode">
+                <button class="mode-btn" type="button" data-mode-choice="light"><span class="icon" data-icon="sun"></span>Light</button>
+                <button class="mode-btn" type="button" data-mode-choice="dark"><span class="icon" data-icon="moon"></span>Dark</button>
+                <button class="mode-btn mode-btn-wide" type="button" data-mode-choice="time"><span class="icon" data-icon="clock"></span>Time-based</button>
+            </div>
+            <p class="mode-note" id="modeNote" hidden></p>
+            <p class="modal-section-label">Brand colour</p>
+            <div class="swatch-grid" id="swatchGrid"></div>
+            <p class="modal-section-label">Graphics</p>
+            <div class="mode-toggle" role="group" aria-label="Graphics quality">
+                <button class="mode-btn" type="button" data-glass-quality="high">High</button>
+                <button class="mode-btn" type="button" data-glass-quality="low">Low</button>
+            </div>
+            <p class="mode-note">High is liquid glass. Low is plain frosted glass, for a slower device.</p>
+        </div>
+    </div>
+
+    <div class="modal-backdrop hidden" id="settingsDialog">
+        <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="settingsDialogTitle">
+            <div class="modal-head">
+                <h2 id="settingsDialogTitle">Settings</h2>
+                <button class="icon-btn small" type="button" data-close-dialog aria-label="Close"><span class="icon" data-icon="close"></span></button>
+            </div>
+            <form class="inline-form" id="nameForm">
+                <label class="modal-section-label" for="nameInput">Leaderboard name</label>
+                <div class="input-row">
+                    <input id="nameInput" type="text" maxlength="20" autocomplete="nickname" placeholder="Your name">
+                    <button class="button" id="saveNameButton" type="submit">Save</button>
+                </div>
+                <p class="mode-note"><span id="savedName"></span> <button class="text-button" id="clearNameButton" type="button">Clear</button></p>
+                <p class="mode-note" id="nameNote" role="status"></p>
+            </form>
+            <button class="switch-row" type="button" role="switch" aria-checked="false" data-setting="addsLevelsAutomatically">
+                <span class="switch-text">Add solved levels automatically<small>Under your saved name.</small></span>
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            </button>
+            <button class="switch-row" type="button" role="switch" aria-checked="false" data-setting="playsReplayAtEnd">
+                <span class="switch-text">Play the replay when a level ends</span>
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            </button>
+            <button class="switch-row" type="button" role="switch" aria-checked="false" data-setting="asksBeforeHint">
+                <span class="switch-text">Ask before using a hint</span>
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            </button>
+            <button class="switch-row" type="button" role="switch" aria-checked="false" data-setting="hasVibration">
+                <span class="switch-text">Vibration</span>
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            </button>
+            <button class="switch-row" type="button" role="switch" aria-checked="false" data-setting="hasHighContrast">
+                <span class="switch-text">High contrast board</span>
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            </button>
+            <p class="modal-section-label">Difficulty</p>
+            <div class="choice-row" id="settingsDifficulty" role="group" aria-label="Difficulty">
+                        <button class="choice" type="button" data-difficulty="easy">Easy</button>
+                        <button class="choice" type="button" data-difficulty="medium">Medium</button>
+                        <button class="choice" type="button" data-difficulty="hard">Hard</button>
+                    </div>
+            <p class="modal-section-label">Time limit for a level</p>
+            <div class="choice-row" id="settingsTimeLimit" role="group" aria-label="Time limit for a level">
+                        <button class="choice" type="button" data-time-limit="0">None</button>
+                        <button class="choice" type="button" data-time-limit="120">2 min</button>
+                        <button class="choice" type="button" data-time-limit="60">1 min</button>
+                        <button class="choice" type="button" data-time-limit="30">30 sec</button>
+                    </div>
+        </div>
+    </div>
+
+    <div class="toast glass" id="toast" role="status" hidden></div>
+
+    <script type="module" src="/js/app.js"></script>
 </body>
 
 </html>

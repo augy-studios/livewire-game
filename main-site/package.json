@@ -1,0 +1,10 @@
+{
+  "name": "uwuneon",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "uwuNeon by UwU Apps: the game and its API, deployed on Vercel.",
+  "engines": {
+    "node": ">=20"
+  }
+}

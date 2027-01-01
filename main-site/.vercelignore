@@ -1,0 +1,4 @@
+# Everything in main-site is served as a file, so env files stay out of
+# deployments, including one sent from a machine with a real .env.
+.env
+.env.*
